@@ -1,0 +1,117 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Winter cattle shelter demo
+
+Parameters:
+  DemoAccessToken:
+    Type: String
+    NoEcho: true
+    MinLength: 24
+  FrontendOrigin:
+    Type: String
+    Default: 'http://localhost:5173'
+
+Globals:
+  Function:
+    Runtime: nodejs24.x
+    CodeUri: .
+    Timeout: 20
+    MemorySize: 256
+    Environment:
+      Variables:
+        STATE_TABLE: !Ref State
+
+Resources:
+  State:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: id
+          KeyType: HASH
+      SSESpecification:
+        SSEEnabled: true
+
+  Http:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins: [!Ref FrontendOrigin]
+        AllowHeaders: [authorization, content-type, idempotency-key]
+        AllowMethods: [GET, POST, OPTIONS]
+      DefaultRouteSettings:
+        ThrottlingRateLimit: 4
+        ThrottlingBurstLimit: 10
+
+  Api:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: lambda.api
+      Environment:
+        Variables:
+          DEMO_ACCESS_TOKEN: !Ref DemoAccessToken
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref State
+      Events:
+        Http:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Http
+            Path: /api/{proxy+}
+            Method: ANY
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        EntryPoints: [src/lambda.ts]
+        Format: cjs
+        Minify: false
+        OutExtension: ['.js=.cjs']
+        Target: es2024
+
+  Nightly:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: lambda.nightly
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref State
+      Events:
+        EveryEvening:
+          Type: ScheduleV2
+          Properties:
+            ScheduleExpression: 'cron(0 16 * * ? *)'
+            ScheduleExpressionTimezone: Asia/Kolkata
+            FlexibleTimeWindow:
+              Mode: 'OFF'
+            Input: '{"scheduledTime":"<aws.scheduler.scheduled-time>","runId":"<aws.scheduler.execution-id>"}'
+            RetryPolicy:
+              MaximumEventAgeInSeconds: 3600
+              MaximumRetryAttempts: 2
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        EntryPoints: [src/lambda.ts]
+        Format: cjs
+        Minify: false
+        OutExtension: ['.js=.cjs']
+        Target: es2024
+
+  ApiLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${Api}'
+      RetentionInDays: 7
+
+  NightlyLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${Nightly}'
+      RetentionInDays: 7
+
+Outputs:
+  ApiOrigin:
+    Value: !Sub 'https://${Http}.execute-api.${AWS::Region}.${AWS::URLSuffix}'
