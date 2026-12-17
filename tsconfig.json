@@ -5,6 +5,7 @@
     "moduleResolution": "NodeNext",
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
+    "types": ["node"],
     "noEmit": true,
     "strict": true
   },
