@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { sampleProfile, sampleHours } from "../src/scenario.ts";
-import { nightFor, normalizeForecast } from "../src/weather.ts";
+import { fetchWeather, nightFor, normalizeForecast } from "../src/weather.ts";
 import { memoryStore, workflow } from "../src/workflow.ts";
 import { createApi } from "../src/api.ts";
 
@@ -29,6 +29,27 @@ test("concurrent schedules persist a single plan and separate demo state", async
   assert.equal(plans[0]?.id, plans[1]?.id);
   assert.equal(plans[0]?.weather.kind, "unavailable");
   assert.deepEqual((await service.read("simulated")).plans, {});
+});
+
+test("a forecast outage reuses only a recent matching live snapshot", async context => {
+  context.mock.method(globalThis, "fetch", async () => { throw new Error("Weather outage"); });
+  const previous = {
+    kind: "live" as const, fetchedAt: "2026-12-17T09:00:00Z", hours: sampleHours("2026-12-17T12:30:00Z"),
+  };
+  assert.equal((await fetchWeather("2026-12-17", evening, previous)).kind, "cached");
+  assert.equal((await fetchWeather("2026-12-17", new Date("2026-12-17T13:00:00Z"), previous)).kind, "unavailable");
+  assert.equal((await fetchWeather("2026-12-18", evening, previous)).kind, "unavailable");
+  assert.equal((await fetchWeather("2026-12-17", evening, { ...previous, kind: "simulated" })).kind, "unavailable");
+});
+
+test("the nightly schedule runs after a same-day manual preview", async () => {
+  const service = workflow(memoryStore(), async () => ({ kind: "unavailable" }));
+  await service.saveProfile("live", sampleProfile);
+  const manual = await service.run("live", evening, "manual");
+  const scheduled = await service.run("live", evening, "scheduled", "scheduler-test");
+  assert.notEqual(manual?.id, scheduled?.id);
+  assert.equal(scheduled?.source, "scheduled");
+  assert.equal((await service.run("live", evening, "scheduled", "retry"))?.id, scheduled?.id);
 });
 
 test("a confirmed profile revision invalidates old approvals and feedback leaves the assessment unchanged", async () => {
