@@ -7,6 +7,9 @@
     "node": ">=24"
   },
   "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build",
+    "build:lambda": "esbuild src/lambda.ts --bundle --platform=node --target=node24 --format=cjs --outfile=dist-lambda/lambda.cjs",
     "test": "node --test test/*.test.ts",
     "typecheck": "tsc --noEmit"
   },
