@@ -2,8 +2,11 @@ import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2 } from "
 import { createApi } from "./api.ts";
 import { dynamoStore } from "./dynamo.ts";
 import { workflow } from "./workflow.ts";
+import { awsVoice } from "./voice.ts";
 
 const store = dynamoStore(process.env.STATE_TABLE ?? "");
+const voice = process.env.MEDIA_BUCKET && process.env.BEDROCK_MODEL
+  ? awsVoice(process.env.MEDIA_BUCKET, process.env.BEDROCK_MODEL) : undefined;
 
 export async function api(event: APIGatewayProxyEventV2): Promise<APIGatewayProxyStructuredResultV2> {
   const method = event.requestContext.http.method;
@@ -14,7 +17,7 @@ export async function api(event: APIGatewayProxyEventV2): Promise<APIGatewayProx
     )),
     body: event.body ? (event.isBase64Encoded ? Buffer.from(event.body, "base64") : event.body) : undefined,
   });
-  const response = await createApi(store, process.env.DEMO_ACCESS_TOKEN ?? "")(request);
+  const response = await createApi(store, process.env.DEMO_ACCESS_TOKEN ?? "", voice)(request);
   return { statusCode: response.status, headers: Object.fromEntries(response.headers), body: await response.text() };
 }
 

@@ -10,6 +10,9 @@ Parameters:
   FrontendOrigin:
     Type: String
     Default: 'http://localhost:5173'
+  BedrockModel:
+    Type: String
+    Default: in.anthropic.claude-haiku-4-5-20251001-v1:0
 
 Globals:
   Function:
@@ -22,6 +25,24 @@ Globals:
         STATE_TABLE: !Ref State
 
 Resources:
+  Audio:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireDemoAudio
+            Status: Enabled
+            ExpirationInDays: 1
+
   State:
     Type: AWS::DynamoDB::Table
     Properties:
@@ -53,9 +74,30 @@ Resources:
       Environment:
         Variables:
           DEMO_ACCESS_TOKEN: !Ref DemoAccessToken
+          MEDIA_BUCKET: !Ref Audio
+          BEDROCK_MODEL: !Ref BedrockModel
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref State
+        - Statement:
+            - Effect: Allow
+              Action: [s3:GetObject, s3:PutObject]
+              Resource: !Sub '${Audio.Arn}/*'
+            - Effect: Allow
+              Action: [s3:GetBucketLocation]
+              Resource: !GetAtt Audio.Arn
+            - Effect: Allow
+              Action: [transcribe:StartTranscriptionJob, transcribe:GetTranscriptionJob]
+              Resource: !Sub 'arn:${AWS::Partition}:transcribe:${AWS::Region}:${AWS::AccountId}:transcription-job/winter-*'
+            - Effect: Allow
+              Action: [polly:SynthesizeSpeech]
+              Resource: '*'
+            - Effect: Allow
+              Action: [bedrock:InvokeModel]
+              Resource:
+                - !Sub 'arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${BedrockModel}'
+                - !Sub 'arn:${AWS::Partition}:bedrock:ap-south-1::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0'
+                - !Sub 'arn:${AWS::Partition}:bedrock:ap-south-2::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0'
       Events:
         Http:
           Type: HttpApi
